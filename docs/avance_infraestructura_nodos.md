@@ -5,23 +5,41 @@
 Este documento registra el avance de la parte de **infraestructura y
 configuración de nodos** del proyecto de Bases de Datos II.
 
-La guía permite repetir en otra máquina los pasos que ya se realizaron
-para levantar los tres nodos PostgreSQL y comprobar la comunicación
-entre ellos.
+La guía permite repetir en otra máquina los pasos realizados para
+levantar los tres nodos PostgreSQL y comprobar la comunicación entre
+ellos.
 
-**Alcance documentado:** - Levantar los tres contenedores PostgreSQL con
-Docker Compose. - Verificar que estén activos. - Habilitar
-`postgres_fdw` en cada nodo. - Configurar conectividad, usuario remoto,
-servidores FDW y mapeos. - Probar consultas entre los tres nodos. -
-Limpiar los objetos temporales usados en la prueba.
+**Alcance documentado:**
 
-**Todavía pendiente:** configurar y verificar las latencias, preparar
-los scripts definitivos del esquema relacional y comprobar la carga de
-los datos entregados por el compañero responsable del dataset. La
-fragmentación, asignación de fragmentos y replicación corresponden a los
-otros integrantes del equipo.
+-   Levantar los tres contenedores PostgreSQL con Docker Compose.
+-   Verificar que estén activos y saludables.
+-   Habilitar `postgres_fdw` en cada nodo.
+-   Configurar conexiones, usuario remoto, servidores FDW y mapeos.
+-   Probar consultas entre los tres nodos.
+-   Configurar y verificar las latencias entre nodos.
+-   Adaptar el esquema relacional de cuatro tablas a PostgreSQL.
+-   Cargar y comprobar los datos del dataset en el nodo A.
 
-> Esta guía describe el avance actual. No significa que las tareas
+**Estado actual:** se levantaron los tres nodos PostgreSQL, se configuró
+y probó la comunicación mediante `postgres_fdw`, se verificaron las
+latencias entre nodos y se adaptó el esquema relacional de cuatro tablas
+a PostgreSQL. También se cargó y verificó el dataset completo en el nodo
+A.
+
+**Todavía pendiente:**
+
+-   Automatizar los procedimientos de configuración FDW para que puedan
+    repetirse fácilmente.
+-   Dejar documentado un procedimiento reproducible para la creación del
+    esquema y la carga de datos en otra máquina.
+-   Completar las pruebas de integración con la fragmentación y
+    replicación que desarrollarán los otros integrantes del equipo.
+
+La fragmentación, asignación de fragmentos y replicación corresponden a
+los otros integrantes del equipo y no forman parte de esta sección de
+infraestructura.
+
+> Esta guía describe el avance realizado. No significa que las tareas
 > pendientes ya estén implementadas.
 
 ------------------------------------------------------------------------
@@ -33,7 +51,9 @@ Instalar o tener disponible:
 -   Git.
 -   Docker Desktop, con el motor de contenedores iniciado.
 -   Docker Compose (normalmente incluido en Docker Desktop).
--   PowerShell en Windows, o una terminal compatible.
+-   PowerShell en Windows o una terminal compatible.
+-   Git Bash o WSL para ejecutar los scripts de configuración de
+    latencia.
 
 Clonar el repositorio del proyecto y entrar a su carpeta:
 
@@ -176,7 +196,9 @@ FDW.
 ## 7. Crear el usuario para conexiones remotas
 
 En cada nodo se creó un usuario dedicado llamado `fdw_user`, con
-permisos de conexión y lectura. Ejecutar en los tres nodos:
+permisos de conexión y lectura.
+
+Para una instalación nueva, ejecutar en los tres nodos:
 
 ``` powershell
 docker exec nodo_a psql -U postgres -d clinica_dist -c "CREATE ROLE fdw_user LOGIN PASSWORD '<CONTRASEÑA_FDW>';"
@@ -184,10 +206,8 @@ docker exec nodo_b psql -U postgres -d clinica_dist -c "CREATE ROLE fdw_user LOG
 docker exec nodo_c psql -U postgres -d clinica_dist -c "CREATE ROLE fdw_user LOGIN PASSWORD '<CONTRASEÑA_FDW>';"
 ```
 
-En el entorno de trabajo usado durante la prueba, la contraseña
-configurada fue `fdw_dist_pass`. Para otro entorno se puede establecer
-una contraseña propia, siempre usando el mismo valor en los tres nodos y
-en los mapeos siguientes.
+Utilizar la misma contraseña en los tres nodos y en los mapeos
+siguientes.
 
 Dar los permisos necesarios en cada nodo:
 
@@ -233,9 +253,9 @@ docker exec nodo_c psql -U postgres -d clinica_dist -c "CREATE SERVER servidor_b
 Verificar los servidores desde cada nodo:
 
 ``` powershell
-docker exec -it nodo_a psql -U postgres -d clinica_dist -c "\des"
-docker exec -it nodo_b psql -U postgres -d clinica_dist -c "\des"
-docker exec -it nodo_c psql -U postgres -d clinica_dist -c "\des"
+docker exec nodo_a psql -U postgres -d clinica_dist -c "\des"
+docker exec nodo_b psql -U postgres -d clinica_dist -c "\des"
+docker exec nodo_c psql -U postgres -d clinica_dist -c "\des"
 ```
 
 Cada nodo debe mostrar dos servidores remotos.
@@ -274,9 +294,9 @@ Reemplazar `<CONTRASEÑA_FDW>` por la contraseña establecida para
 Verificar los mapeos:
 
 ``` powershell
-docker exec -it nodo_a psql -U postgres -d clinica_dist -c "\deu"
-docker exec -it nodo_b psql -U postgres -d clinica_dist -c "\deu"
-docker exec -it nodo_c psql -U postgres -d clinica_dist -c "\deu"
+docker exec nodo_a psql -U postgres -d clinica_dist -c "\deu"
+docker exec nodo_b psql -U postgres -d clinica_dist -c "\deu"
+docker exec nodo_c psql -U postgres -d clinica_dist -c "\deu"
 ```
 
 Cada nodo debe mostrar dos mapeos para el usuario local `postgres`.
@@ -299,8 +319,10 @@ docker exec -e PGPASSWORD=<CONTRASEÑA_FDW> nodo_c psql -h 172.25.0.10 -p 5432 -
 docker exec -e PGPASSWORD=<CONTRASEÑA_FDW> nodo_c psql -h 172.25.0.20 -p 5432 -U fdw_user -d clinica_dist -c "SELECT current_user, inet_server_addr();"
 ```
 
-En cada resultado se espera: - `current_user` igual a `fdw_user`. -
-`inet_server_addr()` igual a la IP del nodo remoto consultado.
+En cada resultado se espera:
+
+-   `current_user` igual a `fdw_user`.
+-   `inet_server_addr()` igual a la IP del nodo remoto consultado.
 
 Esta prueba confirma conectividad y autenticación directa.
 
@@ -382,7 +404,210 @@ extensión.
 
 ------------------------------------------------------------------------
 
-## 13. Estado del avance
+## 13. Configurar y verificar las latencias entre nodos
+
+Para simular diferentes tiempos de comunicación entre los nodos se
+utilizaron reglas de `tc` (Traffic Control) dentro de los contenedores.
+
+Las latencias establecidas fueron:
+
+  Conexión            Latencia configurada
+  ----------------- ----------------------
+  Nodo A - Nodo B                    20 ms
+  Nodo A - Nodo C                    40 ms
+  Nodo B - Nodo C                    25 ms
+
+Los scripts utilizados se encuentran en la carpeta `scripts`:
+
+-   `scripts/setup_latencies.sh`: configura las latencias.
+-   `scripts/verify_latencies.sh`: permite comprobar los tiempos de
+    comunicación.
+
+Estos scripts deben ejecutarse desde Git Bash o WSL, ubicándose primero
+en la raíz del proyecto.
+
+Ejecutar:
+
+``` bash
+./scripts/setup_latencies.sh
+```
+
+Después, verificar:
+
+``` bash
+./scripts/verify_latencies.sh
+```
+
+En las pruebas realizadas se obtuvieron los siguientes tiempos promedio
+aproximados:
+
+  Conexión     Latencia esperada   Resultado promedio
+  ---------- ------------------- --------------------
+  A - B                    20 ms            20.278 ms
+  A - C                    40 ms            40.361 ms
+  B - C                    25 ms            25.225 ms
+
+Los tres resultados estuvieron dentro del margen de tolerancia de las
+pruebas.
+
+> Las reglas de latencia configuradas con `tc` no persisten al reiniciar
+> o recrear los contenedores. Después de un reinicio será necesario
+> volver a ejecutar `setup_latencies.sh` y comprobar los resultados con
+> `verify_latencies.sh`.
+
+------------------------------------------------------------------------
+
+## 14. Adaptar el esquema relacional a PostgreSQL
+
+El dataset entregado para el proyecto utiliza cuatro tablas:
+
+-   `Paciente`
+-   `Medico`
+-   `Sala`
+-   `Cita`
+
+El archivo original `dataset_clinica/01_schema_y_carga.sql` estaba
+preparado para MySQL. Se adaptó para utilizar PostgreSQL, manteniendo
+las cuatro tablas y sus relaciones.
+
+Entre los cambios realizados se encuentran:
+
+-   Retirar las instrucciones `CREATE DATABASE` y `USE`, porque la base
+    de datos `clinica_dist` ya se crea mediante la configuración de
+    Docker.
+-   Mantener las definiciones de las cuatro tablas y sus restricciones.
+-   Sustituir las instrucciones de carga propias de MySQL por
+    instrucciones `\copy` de PostgreSQL.
+
+El esquema se creó en el nodo A, dentro de la base de datos
+`clinica_dist`.
+
+Para comprobar las tablas creadas:
+
+``` powershell
+docker exec nodo_a psql -U postgres -d clinica_dist -c "\dt"
+```
+
+El resultado esperado incluye:
+
+``` text
+cita
+medico
+paciente
+sala
+```
+
+### Consideración sobre las rutas de los CSV
+
+Las instrucciones `\copy` leen los archivos desde el entorno donde se
+ejecuta el cliente `psql`.
+
+Cuando se ejecuta `psql` dentro del contenedor Docker, las rutas
+relativas se interpretan dentro del contenedor y no en Windows. Por ese
+motivo, no basta con ejecutar el archivo desde PowerShell si los CSV
+todavía están fuera del contenedor.
+
+Para la carga realizada se copiaron primero los archivos CSV al
+contenedor `nodo_a`. El procedimiento se explica en la siguiente
+sección.
+
+> El archivo `01_schema_y_carga.sql` contiene instrucciones
+> `DROP TABLE IF EXISTS`. No debe ejecutarse nuevamente sobre una base
+> de datos que ya contiene los datos, salvo que se quiera reconstruir
+> las tablas desde cero, porque esas instrucciones eliminan las tablas
+> existentes y sus registros.
+
+------------------------------------------------------------------------
+
+## 15. Cargar y verificar el dataset en nodo A
+
+Los archivos CSV utilizados fueron:
+
+-   `dataset_clinica/paciente.csv`
+-   `dataset_clinica/medico.csv`
+-   `dataset_clinica/sala.csv`
+-   `dataset_clinica/cita.csv`
+
+Para realizar la carga en el contenedor `nodo_a`, primero se copiaron
+los archivos desde Windows hacia `/tmp` dentro del contenedor.
+
+Desde PowerShell, en la raíz del proyecto:
+
+``` powershell
+docker cp dataset_clinica/paciente.csv nodo_a:/tmp/paciente.csv
+docker cp dataset_clinica/medico.csv nodo_a:/tmp/medico.csv
+docker cp dataset_clinica/sala.csv nodo_a:/tmp/sala.csv
+docker cp dataset_clinica/cita.csv nodo_a:/tmp/cita.csv
+```
+
+Después se cargaron los archivos en sus respectivas tablas utilizando
+`\copy`:
+
+``` powershell
+docker exec nodo_a psql -U postgres -d clinica_dist -v ON_ERROR_STOP=1 -c "\copy paciente FROM '/tmp/paciente.csv' WITH (FORMAT CSV, HEADER TRUE, ENCODING 'UTF8')"
+```
+
+``` powershell
+docker exec nodo_a psql -U postgres -d clinica_dist -v ON_ERROR_STOP=1 -c "\copy medico FROM '/tmp/medico.csv' WITH (FORMAT CSV, HEADER TRUE, ENCODING 'UTF8')"
+```
+
+``` powershell
+docker exec nodo_a psql -U postgres -d clinica_dist -v ON_ERROR_STOP=1 -c "\copy sala FROM '/tmp/sala.csv' WITH (FORMAT CSV, HEADER TRUE, ENCODING 'UTF8')"
+```
+
+``` powershell
+docker exec nodo_a psql -U postgres -d clinica_dist -v ON_ERROR_STOP=1 -c "\copy cita FROM '/tmp/cita.csv' WITH (FORMAT CSV, HEADER TRUE, ENCODING 'UTF8')"
+```
+
+El resultado de cada comando confirmó la cantidad de registros cargados.
+
+### 15.1 Verificar la cantidad de registros
+
+Para comprobar que los cuatro archivos se cargaron correctamente:
+
+``` powershell
+docker exec nodo_a psql -U postgres -d clinica_dist -c "SELECT 'paciente' AS tabla, COUNT(*) AS registros FROM paciente UNION ALL SELECT 'medico', COUNT(*) FROM medico UNION ALL SELECT 'sala', COUNT(*) FROM sala UNION ALL SELECT 'cita', COUNT(*) FROM cita;"
+```
+
+Los resultados obtenidos fueron:
+
+  Tabla          Registros cargados
+  ------------ --------------------
+  `paciente`                 50 000
+  `medico`                      500
+  `sala`                         60
+  `cita`                  1 000 000
+  **Total**           **1 050 560**
+
+### 15.2 Verificar las relaciones entre las tablas
+
+También se comprobó que las citas tengan sus respectivos pacientes,
+médicos y salas:
+
+``` powershell
+docker exec nodo_a psql -U postgres -d clinica_dist -c "SELECT COUNT(*) AS total_citas, COUNT(p.id_paciente) AS pacientes_encontrados, COUNT(m.id_medico) AS medicos_encontrados, COUNT(s.id_sala) AS salas_encontradas FROM cita c LEFT JOIN paciente p ON c.id_paciente = p.id_paciente LEFT JOIN medico m ON c.id_medico = m.id_medico LEFT JOIN sala s ON c.id_sala = s.id_sala;"
+```
+
+El resultado obtenido fue:
+
+  Comprobación              Resultado
+  ----------------------- -----------
+  Total de citas            1 000 000
+  Pacientes encontrados     1 000 000
+  Médicos encontrados       1 000 000
+  Salas encontradas         1 000 000
+
+Esto confirma que las claves foráneas de las citas encuentran registros
+correspondientes en las otras tres tablas.
+
+> La carga descrita se realizó únicamente en el nodo A. La distribución
+> de los datos entre los nodos A, B y C dependerá del diseño de
+> fragmentación y asignación que desarrollen los integrantes
+> responsables de esa parte.
+
+------------------------------------------------------------------------
+
+## 16. Estado del avance
 
   -----------------------------------------------------------------------
   Actividad                           Estado
@@ -414,19 +639,40 @@ extensión.
   Limpieza de tablas temporales de    Realizada
   prueba                              
 
-  Configuración y prueba de latencias Pendiente
+  Configuración de latencias A-B, A-C Realizada y verificada
+  y B-C                               
 
-  Scripts definitivos del esquema     Pendiente
-  relacional                          
+  Adaptación del esquema relacional a Realizada
+  PostgreSQL                          
 
-  Prueba de carga de los datos del    Pendiente
-  equipo                              
+  Creación de las cuatro tablas en    Realizada
+  nodo A                              
 
-  Documentación final de toda la      Pendiente de completar
+  Carga de los cuatro archivos CSV en Realizada
+  nodo A                              
+
+  Verificación de cantidades de       Comprobada
+  registros                           
+
+  Verificación de relaciones entre    Comprobada
+  citas, pacientes, médicos y salas   
+
+  Automatización de la configuración  Pendiente
+  FDW                                 
+
+  Procedimiento reproducible de carga Pendiente de completar
+  de datos en otra máquina            
+
+  Integración con fragmentación y     Pendiente de coordinación con los
+  replicación                         responsables
+
+  Documentación final de toda la      En actualización
   infraestructura                     
   -----------------------------------------------------------------------
 
-## 14. Consideraciones importantes
+------------------------------------------------------------------------
+
+## 17. Consideraciones importantes
 
 -   Para las conexiones entre contenedores se utilizan las IP internas y
     el puerto `5432`.
@@ -435,16 +681,28 @@ extensión.
 -   Si se reinician o recrean los contenedores, se debe volver a
     comprobar el estado y la conectividad.
 -   Las reglas de latencia configuradas con `tc` no persisten al
-    reiniciar o recrear los contenedores; cuando se implementen, habrá
-    que volver a ejecutar el script correspondiente.
+    reiniciar o recrear los contenedores; se deben volver a ejecutar los
+    scripts correspondientes.
 -   Los scripts de inicialización de PostgreSQL se ejecutan
     automáticamente solo cuando el volumen de datos se inicializa por
     primera vez.
 -   **No ejecutar `docker compose down -v` como procedimiento normal:**
     la opción `-v` elimina los volúmenes y, con ellos, los datos
     almacenados en las bases de datos.
--   Los archivos y CSV del dataset pertenecen al integrante responsable
-    de esa parte. Esta guía no requiere modificarlos.
--   Los comandos de creación de roles, servidores y mapeos son pasos
-    manuales del avance actual. Más adelante conviene convertirlos en
-    scripts SQL reproducibles y seguros para el equipo.
+-   Los archivos CSV pertenecen al integrante responsable del dataset.
+    No se modificaron sus contenidos.
+-   Los archivos CSV copiados a `/tmp` dentro del contenedor son copias
+    temporales. Si el contenedor se recrea, será necesario copiarlos
+    nuevamente.
+-   Los datos cargados en PostgreSQL se conservan en los volúmenes de
+    Docker mientras estos no se eliminen.
+-   El archivo `dataset_clinica/01_schema_y_carga.sql` contiene
+    instrucciones para eliminar y crear las tablas. No debe ejecutarse
+    nuevamente sin tener claro que se quiere reconstruir el esquema y
+    volver a cargar los datos.
+-   Los comandos de creación de roles, servidores y mapeos FDW fueron
+    ejecutados manualmente durante el avance. Más adelante conviene
+    convertirlos en scripts SQL reproducibles y seguros para el equipo.
+-   La distribución de las tablas entre los tres nodos no se ha
+    realizado en esta etapa, porque depende de las decisiones de
+    fragmentación, asignación y replicación del equipo.
