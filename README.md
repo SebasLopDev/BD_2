@@ -402,6 +402,304 @@ Proyecto desarrollado para el curso de **Base de Datos II**.
 Proyecto académico desarrollado con fines educativos.
 <<<<<<< HEAD
 
+
+# Evaluación de rendimiento: ISAM vs B-tree vs Sequential Scan
+
+## 1. Descripción del proyecto
+
+Este proyecto evalúa el rendimiento de una estructura de índice ISAM implementada en C como una extensión de PostgreSQL.
+
+Se comparan tres escenarios:
+
+- **Sin índice:** PostgreSQL realiza una búsqueda mediante Sequential Scan.
+- **B-tree:** se utiliza un índice B-tree nativo de PostgreSQL.
+- **ISAM:** se utiliza la estructura de índice estático implementada en C.
+
+El objetivo es analizar los tiempos de construcción y búsqueda, el espacio ocupado por los índices y su comportamiento al aumentar el volumen de datos.
+
+## 2. Entorno de pruebas
+
+- **Sistema operativo:** Windows.
+- **Entorno de ejecución:** Docker Desktop.
+- **Base de datos:** PostgreSQL 18.6.
+- **Contenedor:** `postgres_isam`.
+- **Base experimental:** `clinica_bench`.
+- **Tabla utilizada:** `paciente`.
+- **Extensión:** `isam`.
+
+La tabla experimental tiene la siguiente estructura:
+
+```sql
+CREATE TABLE paciente (
+    id_paciente INTEGER,
+    nombre VARCHAR(60)
+);
+```
+
+La tabla no tiene clave primaria ni índices iniciales.
+
+## 3. Datasets
+
+Se prepararon dos conjuntos de datos:
+
+### D1: claves consecutivas
+
+Contiene claves consecutivas desde 1 hasta N.
+
+| Archivo | Registros |
+|---|---:|
+| `d1_100k.csv` | 100 000 |
+| `d1_500k.csv` | 500 000 |
+| `d1_1m.csv` | 1 000 000 |
+
+### D2: claves aleatorias únicas
+
+Contiene claves aleatorias sin duplicados, generadas de forma reproducible.
+
+| Archivo | Registros |
+|---|---:|
+| `d2_100k.csv` | 100 000 |
+| `d2_500k.csv` | 500 000 |
+| `d2_1m.csv` | 1 000 000 |
+
+Los archivos utilizan las columnas:
+
+```csv
+clave,nombre
+```
+
+### D3: consultas sesgadas
+
+Se contempla un tercer conjunto de trabajo con consultas sesgadas sobre los datos de D2. Su objetivo es evaluar el comportamiento cuando algunas claves se consultan con mayor frecuencia.
+
+**Estado:** pendiente de evaluación.
+
+## 4. Metodología de evaluación
+
+Se utilizan dos tipos de pruebas:
+
+- **W1 — Búsquedas exitosas:** 10 000 consultas de claves existentes.
+- **W2 — Búsquedas fallidas:** 10 000 consultas de claves inexistentes.
+
+Para W1 se seleccionan las primeras 10 000 claves existentes, ordenadas ascendentemente. Se utiliza la misma selección en los tres escenarios.
+
+Para W2 se utilizan claves superiores al máximo del dataset, garantizando que no existan coincidencias.
+
+En cada escenario se mide:
+
+- Tiempo de construcción del índice.
+- Tiempo de búsqueda.
+- Cantidad de consultas.
+- Cantidad de coincidencias.
+- Tamaño del índice, cuando corresponde.
+
+Las mediciones de búsqueda se realizan mediante bloques `DO` de PL/pgSQL. Por tanto, incluyen el coste de ejecución de PL/pgSQL y SPI, además del acceso a los datos.
+
+En ISAM, la construcción y las búsquedas se ejecutan en la misma conexión, porque la estructura se mantiene en memoria dentro del backend de PostgreSQL.
+
+Se realizan dos ejecuciones por prueba cuando ha sido posible y se calcula el promedio. Las pruebas que solo tienen una ejecución se identifican expresamente.
+
+## 5. Resultados: D1
+
+Todos los tiempos están expresados en milisegundos.
+
+### 5.1. D1 — 100 000 registros
+
+| Escenario | W1 exitosas | W2 fallidas |
+|---|---:|---:|
+| Sin índice | 4004.722 | 77319.477 |
+| B-tree | 135.683 | 85.835 |
+| ISAM | 19.367 | 5.993 |
+
+**Construcción de índices:**
+
+| Índice | Tiempo de construcción |
+|---|---:|
+| B-tree | 146.440 |
+| ISAM (promedio W1) | 157.650 |
+
+**Tamaño:**
+
+| Índice | Tamaño |
+|---|---:|
+| B-tree | 2 260 992 bytes |
+| ISAM | 6 464 000 bytes |
+
+### 5.2. D1 — 500 000 registros
+
+| Escenario | W1 exitosas | W2 fallidas |
+|---|---:|---:|
+| Sin índice | 179986.866 | 414518.799* |
+| B-tree | 239.108 | 77.237 |
+| ISAM | 12.818 | 4.458 |
+
+**Construcción de índices:**
+
+| Índice | Tiempo de construcción |
+|---|---:|
+| B-tree | 462.376 |
+| ISAM (promedio W1) | 818.503 |
+
+**Tamaño:**
+
+| Índice | Tamaño |
+|---|---:|
+| B-tree | 11 255 808 bytes |
+| ISAM | 32 320 000 bytes |
+
+### 5.3. D1 — 1 000 000 registros
+
+| Escenario | W1 exitosas | W2 fallidas |
+|---|---:|---:|
+| Sin índice | 20393.830 | 821320.240* |
+| B-tree | 295.942 | 83.996 |
+| ISAM | 14.746 | 5.494 |
+
+**Construcción de índices:**
+
+| Índice | Tiempo de construcción |
+|---|---:|
+| B-tree | 1301.063 |
+| ISAM (promedio W1) | 1864.485 |
+
+**Tamaño:**
+
+| Índice | Tamaño |
+|---|---:|
+| B-tree | 22 487 040 bytes |
+| ISAM | 64 640 000 bytes |
+
+\* Las mediciones W2 sin índice para 500 000 y 1 000 000 registros corresponden a una sola ejecución.
+
+**Observación:** los tiempos de W1 sin índice para D1 presentan una variación importante al aumentar el dataset. En particular, la medición de 1 millón de registros es menor que la de 500 000. Se debe considerar esta anomalía al interpretar los resultados y repetir las pruebas bajo condiciones controladas.
+
+## 6. Resultados: D2
+
+### 6.1. D2 — 100 000 registros
+
+| Escenario | W1 exitosas | W2 fallidas |
+|---|---:|---:|
+| Sin índice | 73477.108 | Pendiente |
+| B-tree | 101.174 | 84.811 |
+| ISAM | 8.388 | 4.921 |
+
+**Construcción de índices:**
+
+| Índice | Tiempo de construcción |
+|---|---:|
+| B-tree | 346.254 |
+| ISAM (promedio W1) | 380.985 |
+
+**Tamaño:**
+
+| Índice | Tamaño |
+|---|---:|
+| B-tree | 2 260 992 bytes |
+| ISAM | 6 464 000 bytes |
+
+### 6.2. D2 — 500 000 registros
+
+| Escenario | W1 exitosas | W2 fallidas |
+|---|---:|---:|
+| Sin índice | 365100.538 | 400454.643* |
+| B-tree | 137.211 | 79.849 |
+| ISAM | 8.709 | 5.150 |
+
+**Construcción de índices:**
+
+| Índice | Tiempo de construcción |
+|---|---:|
+| B-tree | 1157.863 |
+| ISAM (promedio W1) | 1209.203 |
+
+**Tamaño:**
+
+| Índice | Tamaño |
+|---|---:|
+| B-tree | 11 255 808 bytes |
+| ISAM | 32 320 000 bytes |
+
+\* W2 sin índice tiene una sola ejecución.
+
+### 6.3. D2 — 1 000 000 registros
+
+| Escenario | W1 exitosas | W2 fallidas |
+|---|---:|---:|
+| Sin índice | 633565.730 | Pendiente |
+| B-tree | 103.975 | 71.587 |
+| ISAM | 7.309 | 4.383 |
+
+**Construcción de índices:**
+
+| Índice | Tiempo de construcción |
+|---|---:|
+| B-tree | 2037.819 |
+| ISAM (promedio W1) | 1910.023 |
+
+**Tamaño:**
+
+| Índice | Tamaño |
+|---|---:|
+| B-tree | 22 487 040 bytes |
+| ISAM | 64 640 000 bytes |
+
+**Estado:** W2 sin índice todavía no se ha ejecutado para D2 de 1 millón.
+
+## 7. Consideraciones sobre el tamaño de los índices
+
+El tamaño del B-tree se obtiene mediante:
+
+```sql
+SELECT
+    pg_relation_size('idx_paciente_btree') AS bytes,
+    pg_size_pretty(
+        pg_relation_size('idx_paciente_btree')
+    ) AS tamanio;
+```
+
+Este valor representa el espacio ocupado por la relación del índice en disco.
+
+El tamaño de ISAM se estima a partir de las estructuras utilizadas en la implementación:
+
+- `DataPage`: 3216 bytes.
+- `IndexEntry`: 16 bytes.
+- 50 registros por página principal.
+
+La estimación se calcula mediante:
+
+```text
+Tamaño ISAM =
+    (cantidad_paginas * 3216)
+    + (cantidad_entradas_indice * 16)
+```
+
+Estos valores son estimaciones nominales de las estructuras y no mediciones exactas del consumo total de RAM.
+
+Por tanto, los tamaños de B-tree e ISAM no representan exactamente la misma magnitud: uno corresponde al espacio en disco y el otro a una estimación de memoria.
+
+## 8. Estado actual del proyecto
+
+| Actividad | Estado |
+|---|---|
+| Generación de D1 | Completada |
+| Generación de D2 | Completada |
+| Importación y validación de D1 | Completada |
+| Importación y validación de D2 | Completada |
+| Pruebas D1 W1 | Completadas |
+| Pruebas D1 W2 | Completadas, algunas con una ejecución |
+| Pruebas D2 W1 | Completadas |
+| Pruebas D2 W2 B-tree | Completadas |
+| Pruebas D2 W2 ISAM | Completadas |
+| Prueba D2 1M W2 sin índice | Pendiente |
+| Evaluación D3 | Pendiente |
+| Pruebas de inserción W3 | Pendiente |
+| Análisis de escalabilidad | Pendiente |
+| Evaluación de distribución en tres nodos | Pendiente |
+| Documentación final y conclusiones | Pendiente |
+
+---
+
+
 ## 🌐 Entorno distribuido (3 nodos PostgreSQL)
 
 Para levantar, configurar y verificar la infraestructura distribuida con simulación de latencias de red (`nodo_a`, `nodo_b`, `nodo_c`), consulta la guía en [docs/infraestructura.md](docs/infraestructura.md).
