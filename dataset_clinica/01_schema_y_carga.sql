@@ -1,9 +1,6 @@
 -- Generado automáticamente con SEED=20261120
 -- Pacientes: 50000, Medicos: 500, Salas: 60, Citas: 1000000
 
-CREATE DATABASE IF NOT EXISTS clinica_bd2;
-USE clinica_bd2;
-
 DROP TABLE IF EXISTS Cita;
 DROP TABLE IF EXISTS Sala;
 DROP TABLE IF EXISTS Medico;
@@ -51,22 +48,10 @@ CREATE TABLE Cita (
 );
 
 -- Carga de CSVs (ajustar ruta si se ejecuta desde otro directorio)
-LOAD DATA LOCAL INFILE 'paciente.csv'
-INTO TABLE Paciente
-FIELDS TERMINATED BY ',' ENCLOSED BY '"' LINES TERMINATED BY '\n'
-IGNORE 1 LINES;
+\copy paciente FROM 'dataset_clinica/paciente.csv' WITH (FORMAT CSV, HEADER TRUE, ENCODING 'UTF8')
 
-LOAD DATA LOCAL INFILE 'medico.csv'
-INTO TABLE Medico
-FIELDS TERMINATED BY ',' ENCLOSED BY '"' LINES TERMINATED BY '\n'
-IGNORE 1 LINES;
+\copy medico FROM 'dataset_clinica/medico.csv' WITH (FORMAT CSV, HEADER TRUE, ENCODING 'UTF8')
 
-LOAD DATA LOCAL INFILE 'sala.csv'
-INTO TABLE Sala
-FIELDS TERMINATED BY ',' ENCLOSED BY '"' LINES TERMINATED BY '\n'
-IGNORE 1 LINES;
+\copy sala FROM 'dataset_clinica/sala.csv' WITH (FORMAT CSV, HEADER TRUE, ENCODING 'UTF8')
 
-LOAD DATA LOCAL INFILE 'cita.csv'
-INTO TABLE Cita
-FIELDS TERMINATED BY ',' ENCLOSED BY '"' LINES TERMINATED BY '\n'
-IGNORE 1 LINES;
+\copy cita FROM 'dataset_clinica/cita.csv' WITH (FORMAT CSV, HEADER TRUE, ENCODING 'UTF8')
